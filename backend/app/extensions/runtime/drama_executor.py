@@ -130,6 +130,23 @@ def _get_updated_at(payload: dict[str, Any]):
 
 _RE_TARGET_SEASON_EPISODE = re.compile(r"S(\d{1,3})E(\d{1,4})", re.IGNORECASE)
 _RE_TARGET_EPISODE_ONLY = re.compile(r"\b(?:E|EP|第)\s*0*(\d{1,4})\s*集?", re.IGNORECASE)
+_VIDEO_FILE_EXTS = {
+    ".mp4",
+    ".mkv",
+    ".mov",
+    ".m4v",
+    ".avi",
+    ".mpeg",
+    ".mpg",
+    ".ts",
+    ".m2ts",
+    ".webm",
+    ".flv",
+    ".wmv",
+    ".rmvb",
+    ".3gp",
+    ".cas",
+}
 
 
 def _extract_target_season_episode(name: str) -> tuple[int | None, int | None]:
@@ -522,6 +539,7 @@ class DramaTaskExecutor:
         except Exception:
             recorded_target_names = set()
         record_skipped = 0
+        non_video_skipped = 0
         tmdb_series_title = str(self.task_data.get("tmdb_series_title") or "").strip() or None
         tmdb_tv_seasons = self.task_data.get("tmdb_tv_seasons") if isinstance(self.task_data.get("tmdb_tv_seasons"), list) else None
         tmdb_year = int(self.task_data.get("tmdb_year")) if isinstance(self.task_data.get("tmdb_year"), int) else None
@@ -558,6 +576,10 @@ class DramaTaskExecutor:
             fid_token = _get_fid_token(raw)
             updated_at = _get_updated_at(raw)
             if not fid or not origin_name:
+                continue
+            if not _is_dir(raw) and os.path.splitext(origin_name)[1].lower() not in _VIDEO_FILE_EXTS:
+                non_video_skipped += 1
+                self._line(f"非视频文件跳过：{origin_name}")
                 continue
             if not _is_dir(raw):
                 # 基于原始文件名去重：文件名已存在则跳过
@@ -621,6 +643,8 @@ class DramaTaskExecutor:
             )
         if record_skipped:
             self._line(f"转存记录：跳过已转存文件 {record_skipped} 个")
+        if non_video_skipped:
+            self._line(f"非视频文件：跳过 {non_video_skipped} 个")
         return plan
 
     def _rename_one(self, *, fid: str, origin: str, target: str) -> bool:

@@ -464,6 +464,12 @@ class PanSouClient:
     def __init__(self, server: str):
         self.server = server.rstrip("/")
         self.session = requests.Session()
+        self.session.headers.update(
+            {
+                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+                "Accept": "application/json, text/plain, */*",
+            }
+        )
 
     def search(self, keyword: str, refresh: bool = False, *, drive_type: str | None = None) -> list[dict[str, Any]]:
         try:

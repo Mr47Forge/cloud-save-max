@@ -537,7 +537,7 @@ class TaskExecutor:
                 try:
                     log.section("链接失效自动换链")
                     log.line(f"链接失效（阶段={stage}），尝试自动换链")
-                    update_result = resolve_drama_shareurl_update(self.db, task, respect_toggle=True, tried_shareurls=_tried_shareurls, fallback_candidates=_fallback_candidates)
+                    update_result = resolve_drama_shareurl_update(self.db, task, respect_toggle=True, tried_shareurls=_tried_shareurls, fallback_candidates=_fallback_candidates, allow_same_progress=True)
                     autoupdate_db_changed = bool(update_result.get("db_changed"))
                     if bool(update_result.get("updated")):
                         log.line(f"OK: 自动换链成功 new={str(update_result.get('new_shareurl') or '').strip()}")

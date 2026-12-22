@@ -241,7 +241,7 @@ def _search_candidates(db: Session, *, names: list[str], drive_type: str = "115"
     return filtered, db_changed, stats
 
 
-def resolve_drama_shareurl_update(db: Session, task: Any, *, respect_toggle: bool = True, tried_shareurls: set[str] | None = None, fallback_candidates: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+def resolve_drama_shareurl_update(db: Session, task: Any, *, respect_toggle: bool = True, tried_shareurls: set[str] | None = None, fallback_candidates: list[dict[str, Any]] | None = None, allow_same_progress: bool = False) -> dict[str, Any]:
     task_id = int(getattr(task, "id", 0) or 0)
     task_uid = str(getattr(task, "task_uid", "") or "").strip()
 
@@ -501,6 +501,8 @@ def resolve_drama_shareurl_update(db: Session, task: Any, *, respect_toggle: boo
     if fallback_candidates is None:
         fallback_candidates = []
     current_ep_int = int(current_episode) if current_episode is not None else 0
+    # 链接失效时允许用“集数不低于当前进度”的可用链接替换，不必等到出现更新的一集
+    check_current_ep = max(current_ep_int - 1, 0) if (allow_same_progress and current_ep_int > 0) else current_ep_int
 
     # 清理备选池：移除当前进度已超过的候选
     if fallback_candidates and current_ep_int > 0:
@@ -560,7 +562,7 @@ def resolve_drama_shareurl_update(db: Session, task: Any, *, respect_toggle: boo
                     pass
             is_consecutive, consecutive_episodes, max_ep = check_consecutive_episodes(
                 file_list,
-                current_episode=current_ep_int,
+                current_episode=check_current_ep,
                 min_size=min_size,
                 filter_words=filter_words,
                 file_filter_words=file_filter_words,
@@ -703,7 +705,7 @@ def resolve_drama_shareurl_update(db: Session, task: Any, *, respect_toggle: boo
                         pass
                 is_consecutive, consecutive_episodes, max_ep = check_consecutive_episodes(
                     file_list,
-                    current_episode=current_ep_int,
+                    current_episode=check_current_ep,
                     min_size=min_size,
                     filter_words=filter_words,
                     file_filter_words=file_filter_words,

@@ -828,6 +828,42 @@ class DramaTaskExecutor:
                 continue
             dest_names.add(_normalize_name(name, ignore_extension))
 
+        # 把保存目录里已经存在的文件补记进转存记录，保证即使网盘里被删除也不会再转存
+        try:
+            existing_record_items = []
+            for raw in dest_file_list:
+                if _is_dir(raw):
+                    continue
+                dest_item_name = _get_name(raw)
+                if not dest_item_name:
+                    continue
+                dest_season, dest_episode = _extract_target_season_episode(dest_item_name)
+                existing_record_items.append(
+                    {
+                        "target_name": dest_item_name,
+                        "origin_name": dest_item_name,
+                        "season": dest_season,
+                        "episode": dest_episode,
+                    }
+                )
+            if existing_record_items:
+                from app.db.session import SessionLocal as _RecSessionLocal
+                from app.services.task_transfer_records import record_transferred_files
+
+                with _RecSessionLocal() as _rec_db:
+                    added_existing = record_transferred_files(
+                        _rec_db,
+                        task_uid=str(self.task_data.get("task_uid") or ""),
+                        savepath=str(self.task_data.get("savepath") or ""),
+                        items=existing_record_items,
+                        shareurl=str(self.task_data.get("shareurl") or ""),
+                    )
+                    _rec_db.commit()
+                if added_existing:
+                    self._line(f"转存记录: 补记目录现有文件 {added_existing} 条")
+        except Exception as exc:
+            self._line(f"转存记录补记失败: {exc}")
+
         self._set_stage("fetch_share_items")
         self._section("读取分享列表")
         share_items = self._fetch_share_items(pwd_id=str(pwd_id), stoken=str(stoken), pdir_fid=pdir_fid)

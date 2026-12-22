@@ -13,8 +13,8 @@ _RE_NOISE_TOKEN = re.compile(
     re.IGNORECASE,
 )
 _VIDEO_EXTS = {".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".m4v", ".ts", ".m2ts", ".mpg", ".mpeg", ".3gp", ".cas"}
-_ARCHIVE_EXTS = {".zip"}
-_MEDIA_EXTS = _VIDEO_EXTS | _ARCHIVE_EXTS
+_ARCHIVE_EXTS: set[str] = set()
+_MEDIA_EXTS = _VIDEO_EXTS
 
 
 def _parse_size(size_str: str) -> int:

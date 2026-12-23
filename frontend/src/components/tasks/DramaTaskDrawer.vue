@@ -2496,6 +2496,10 @@ async function submitSaveTemplate() {
           <div class="drawer-form__hint">任务执行后如果当前进度小于最新进度会寻找拥有更高进度的链接替换转存</div>
           <div v-if="!hasRenameRule" class="drawer-form__hint" style="color: var(--el-color-warning);">请先设置匹配表达式和替换表达式</div>
         </el-form-item>
+        <el-form-item label="起始集数">
+          <el-input v-model="state.addition.start_episode" placeholder="可选，如：42" maxlength="5" clearable />
+          <div class="drawer-form__hint">填写后视为从这一集之后开始追，只转存比它更新的集数；网盘已有进度更高时以实际进度为准</div>
+        </el-form-item>
       </div>
 
       <div class="drawer-form__section">

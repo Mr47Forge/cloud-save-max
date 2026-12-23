@@ -920,9 +920,12 @@ class DramaTaskExecutor:
                 except Exception:
                     recorded_latest_ep = 0
         snapshot_ep = int(getattr(snap, "saved_latest_episode", None) or 0) if snap else 0
-        current_ep = max(snapshot_ep, int(recorded_latest_ep or 0))
+        from app.services.drama_share_autoupdate import resolve_start_episode_floor
+
+        start_ep_floor = resolve_start_episode_floor(self.task_data.get("addition") or {})
+        current_ep = max(snapshot_ep, int(recorded_latest_ep or 0), start_ep_floor)
         if current_ep:
-            self._line(f"当前已转存进度: E{current_ep}（快照=E{snapshot_ep} 记录=E{int(recorded_latest_ep or 0)}）")
+            self._line(f"当前已转存进度: E{current_ep}（快照=E{snapshot_ep} 记录=E{int(recorded_latest_ep or 0)} 起始下限=E{start_ep_floor}）")
         if plan:
             addition = self.task_data.get("addition") or {}
             from app.services.share_preview_batch import fetch_share_file_list_grouped

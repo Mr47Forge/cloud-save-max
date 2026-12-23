@@ -84,6 +84,28 @@ def _task_addition(task: Any) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
+def resolve_start_episode_floor(addition: Any) -> int:
+    """任务的起始集数（进度下限）：addition.start_episode，未填或非法时返回 0。"""
+    if isinstance(addition, str):
+        try:
+            addition = json.loads(addition)
+        except Exception:
+            return 0
+    if not isinstance(addition, dict):
+        return 0
+    raw = addition.get("start_episode")
+    if raw is None:
+        return 0
+    text = str(raw).strip()
+    if not text:
+        return 0
+    try:
+        value = int(float(text))
+    except Exception:
+        return 0
+    return value if value > 0 else 0
+
+
 def _is_auto_update_enabled(task: Any) -> bool:
     extra = _task_extra(task)
     return bool(extra.get("auto_update_shareurl") or extra.get("auto_update_115_shareurl"))
@@ -328,6 +350,14 @@ def resolve_drama_shareurl_update(db: Session, task: Any, *, respect_toggle: boo
         if saved_season is not None and saved_episode is not None:
             current_season = int(saved_season)
             current_episode = int(saved_episode)
+
+    # 起始集数作为进度下限：任务刚建/快照为空时按它算，只认之后的集数
+    start_ep_floor = resolve_start_episode_floor(addition)
+    if start_ep_floor and (current_episode is None or start_ep_floor > int(current_episode)):
+        current_episode = start_ep_floor
+        if current_season is None:
+            current_season = 1
+        logger.info("自动换链：起始集数下限=E%d", start_ep_floor)
 
     # 如果当前进度已到TMDB最新集数，不需要换链（没有TMDB时跳过此判断）
     if tmdb_context is not None:

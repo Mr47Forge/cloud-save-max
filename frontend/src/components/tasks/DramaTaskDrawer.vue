@@ -206,9 +206,26 @@ const activeAccounts = computed(() => {
   return props.accounts.filter((item) => Boolean(item.enabled) && item.runtime_status === 'active')
 })
 
-// 是否设置了重命名规则（pattern和replace都有内容才算）
+const magicRegex = reactive({
+  loading: false,
+  selectedKey: '' as string,
+  rules: [] as MagicRegexRule[],
+})
+
+// 是否选中了内置规则（任务里存的是规则名，如 $TV_MAGIC，替换框可为空）
+const isMagicRuleKey = computed(() => {
+  const key = String(state.pattern || '').trim()
+  if (!key.startsWith('$')) return false
+  if (!magicRegex.rules.length) return true
+  return magicRegex.rules.some((rule) => String(rule.key || '').trim() === key)
+})
+
+// 是否设置了重命名规则（内置规则名算有规则；否则要求 pattern 和 replace 都有内容）
 const hasRenameRule = computed(() => {
-  return !!(String(state.pattern || '').trim() && String(state.replace || '').trim())
+  const pattern = String(state.pattern || '').trim()
+  if (!pattern) return false
+  if (isMagicRuleKey.value) return true
+  return !!String(state.replace || '').trim()
 })
 
 const unavailableSelectedAccount = computed(() => {
@@ -258,12 +275,6 @@ watch(() => props.syncTasks, (newVal) => {
 // 重命名规则变化时，自动切换自动换链状态
 watch(() => hasRenameRule.value, (hasRule) => {
   state.auto_update_shareurl = hasRule
-})
-
-const magicRegex = reactive({
-  loading: false,
-  selectedKey: '' as string,
-  rules: [] as MagicRegexRule[],
 })
 
 const activeMagicRule = computed(() => {
@@ -1531,6 +1542,12 @@ function syncState() {
   saveAuto.lastApplied = ''
 
   magicRegex.selectedKey = ''
+
+  // 编辑任务时：若命名规则存的是内置规则名（如 $TV_MAGIC），回显选中的内置规则
+  if (props.task) {
+    const storedPattern = String(state.pattern || '').trim()
+    magicRegex.selectedKey = storedPattern.startsWith('$') ? storedPattern : ''
+  }
 
   const runweek = Array.isArray(state.extra.runweek) ? state.extra.runweek : []
   state.runweek = runweek.length > 0 ? runweek.map((item: any) => Number(item)).filter((item: any) => item >= 1 && item <= 7) : (!isEditing.value ? [1, 2, 3, 4, 5, 6, 7] : [])

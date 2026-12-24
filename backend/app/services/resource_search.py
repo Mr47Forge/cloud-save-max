@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import threading
+import time
 import urllib.parse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any
@@ -472,42 +473,49 @@ class PanSouClient:
         )
 
     def search(self, keyword: str, refresh: bool = False, *, drive_type: str | None = None) -> list[dict[str, Any]]:
-        try:
-            url = f"{self.server}/api/search"
-            cloud_type = _pansou_cloud_type(drive_type)
-            params = {
-                "kw": keyword,
-                "cloud_types": [cloud_type]
-                if cloud_type
-                else ["quark", "pan123", "pan115", "uc", "tianyi", "aliyun", "xunlei", "baidu"],
-                "res": "merge",
-                "refresh": bool(refresh),
-            }
-            res = self.session.get(url, params=params, timeout=EXTERNAL_TIMEOUT)
-            data = res.json()
-            if data.get("code") != 0:
-                return []
-            merged = (data.get("data") or {}).get("merged_by_type") or {}
-            items: Any = []
-            if cloud_type:
-                keys: list[str] = [cloud_type, cloud_type.lower()]
-                if cloud_type == "tianyi":
-                    keys.extend(["cloud189", "tianyi"])
-                elif cloud_type == "pan115":
-                    keys.extend(["cloud115", "pan115", "115"])
-                elif cloud_type == "pan123":
-                    keys.extend(["123pan", "pan123"])
-                elif cloud_type == "baidu":
-                    keys.extend(["baidu", "baidupan", "baiduPan"])
-                for k in keys:
-                    if isinstance(merged, dict) and isinstance(merged.get(k), list):
-                        items = merged.get(k) or []
-                        break
-            if not items:
-                items = (merged.get("quark") if isinstance(merged, dict) else None) or []
-            return self.format_search_results(items)
-        except Exception:
-            return []
+        url = f"{self.server}/api/search"
+        cloud_type = _pansou_cloud_type(drive_type)
+        params = {
+            "kw": keyword,
+            "cloud_types": [cloud_type]
+            if cloud_type
+            else ["quark", "pan123", "pan115", "uc", "tianyi", "aliyun", "xunlei", "baidu"],
+            "res": "merge",
+            "refresh": bool(refresh),
+        }
+        # PanSou 偶发 403/400/非 JSON 响应，重试几次避免一次抖动就返回空结果
+        attempts = 3
+        for attempt in range(attempts):
+            try:
+                res = self.session.get(url, params=params, timeout=EXTERNAL_TIMEOUT)
+                if res.status_code != 200:
+                    raise RuntimeError(f"http {res.status_code}")
+                data = res.json()
+                if data.get("code") != 0:
+                    raise RuntimeError(f"code {data.get('code')}")
+                merged = (data.get("data") or {}).get("merged_by_type") or {}
+                items: Any = []
+                if cloud_type:
+                    keys: list[str] = [cloud_type, cloud_type.lower()]
+                    if cloud_type == "tianyi":
+                        keys.extend(["cloud189", "tianyi"])
+                    elif cloud_type == "pan115":
+                        keys.extend(["cloud115", "pan115", "115"])
+                    elif cloud_type == "pan123":
+                        keys.extend(["123pan", "pan123"])
+                    elif cloud_type == "baidu":
+                        keys.extend(["baidu", "baidupan", "baiduPan"])
+                    for k in keys:
+                        if isinstance(merged, dict) and isinstance(merged.get(k), list):
+                            items = merged.get(k) or []
+                            break
+                if not items:
+                    items = (merged.get("quark") if isinstance(merged, dict) else None) or []
+                return self.format_search_results(items)
+            except Exception:
+                if attempt + 1 < attempts:
+                    time.sleep(0.8 * (attempt + 1))
+        return []
 
     def format_search_results(self, search_results: Any) -> list[dict[str, Any]]:
         import re
@@ -765,7 +773,11 @@ def fetch_task_suggestions(
             if not server:
                 return []
             ps = PanSouClient(server)
-            return ps.search(keyword.lower(), refresh=deep == 1, drive_type=dt_filter)
+            # 优先用 PanSou 缓存结果（refresh=False 更稳定、更全），空结果再尝试强制刷新
+            items = ps.search(keyword.lower(), refresh=False, drive_type=dt_filter)
+            if not items:
+                items = ps.search(keyword.lower(), refresh=True, drive_type=dt_filter)
+            return items
         except Exception:
             return []
 
@@ -922,6 +934,8 @@ def fetch_task_suggestions(
             message = f"{message}; {extra}" if message else extra
 
     result = (filtered, token_updated, message)
-    with _search_cache_lock:
-        _search_cache[cache_key] = result
+    # 只有非空结果才进缓存，避免上游临时失败的空结果被缓存后持续 5 分钟搜不到
+    if filtered:
+        with _search_cache_lock:
+            _search_cache[cache_key] = result
     return result

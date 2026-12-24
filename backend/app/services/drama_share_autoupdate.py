@@ -218,7 +218,7 @@ def _pick_suggestions_for_preview(
     return [s for s in suggestions if isinstance(s, dict) and str(s.get("shareurl") or "").strip()]
 
 
-def _search_candidates(db: Session, *, names: list[str], drive_type: str = "115", search_filter: str = "", search_exclude: str = "", search_date_from: str = "", search_filter_mode: str = "", search_exclude_mode: str = "") -> tuple[list[dict[str, Any]], bool, dict[str, Any]]:
+def _search_candidates(db: Session, *, names: list[str], drive_type: str = "115", search_filter: str = "", search_exclude: str = "", search_date_from: str = "", search_filter_mode: str = "", search_exclude_mode: str = "", filter_year: str | None = None) -> tuple[list[dict[str, Any]], bool, dict[str, Any]]:
     all_items: list[dict[str, Any]] = []
     db_changed = False
     for keyword in names:
@@ -233,12 +233,15 @@ def _search_candidates(db: Session, *, names: list[str], drive_type: str = "115"
         "fetched_samples": [],
         "unique_shareurl_total": 0,
         "skip_wrong_drive": 0,
+        "skip_year_mismatch": 0,
         "skip_tmdb_mismatch": 0,
         "kept": 0,
         "limit_reached": False,
     }
     filtered: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
+    if filter_year:
+        from app.services.year_filter import year_allowed
     for item in all_items:
         shareurl = str(item.get("shareurl") or "").strip()
         if not shareurl or shareurl in seen_urls:
@@ -257,6 +260,11 @@ def _search_candidates(db: Session, *, names: list[str], drive_type: str = "115"
         if AdapterRegistry.detect_drive_type(shareurl) != drive_type:
             stats["skip_wrong_drive"] = int(stats.get("skip_wrong_drive") or 0) + 1
             continue
+        if filter_year:
+            title = str(item.get("taskname") or item.get("content") or "").strip()
+            if not year_allowed(title, filter_year):
+                stats["skip_year_mismatch"] = int(stats.get("skip_year_mismatch") or 0) + 1
+                continue
         seen_urls.add(shareurl)
         filtered.append(item)
         stats["kept"] = int(stats.get("kept") or 0) + 1
@@ -384,7 +392,7 @@ def resolve_drama_shareurl_update(db: Session, task: Any, *, respect_toggle: boo
     if not search_names:
         return {"checked": False, "updated": False, "reason": "no_search_keyword"}
 
-    suggestions, suggestions_changed, search_stats = _search_candidates(db, names=search_names, drive_type=drive_type, search_filter=search_filter, search_exclude=search_exclude, search_date_from=search_date_from, search_filter_mode=search_filter_mode, search_exclude_mode=search_exclude_mode)
+    suggestions, suggestions_changed, search_stats = _search_candidates(db, names=search_names, drive_type=drive_type, search_filter=search_filter, search_exclude=search_exclude, search_date_from=search_date_from, search_filter_mode=search_filter_mode, search_exclude_mode=search_exclude_mode, filter_year=filter_year)
     for i, s in enumerate(suggestions[:10]):
         pass
     if suggestions:

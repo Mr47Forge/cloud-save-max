@@ -241,7 +241,7 @@ def _search_candidates(db: Session, *, names: list[str], drive_type: str = "115"
     filtered: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
     if filter_year:
-        from app.services.year_filter import year_allowed
+        from app.services.year_filter import name_years
     for item in all_items:
         shareurl = str(item.get("shareurl") or "").strip()
         if not shareurl or shareurl in seen_urls:
@@ -262,7 +262,9 @@ def _search_candidates(db: Session, *, names: list[str], drive_type: str = "115"
             continue
         if filter_year:
             title = str(item.get("taskname") or item.get("content") or "").strip()
-            if not year_allowed(title, filter_year):
+            # 设置了目标年份时，候选搜索标题必须明确标出该年份；
+            # 不标年份的同名候选（比如《雪中悍刀行(38 集)》这种老剧）无法证明是同一部，一律排除
+            if name_years(title) != {filter_year}:
                 stats["skip_year_mismatch"] = int(stats.get("skip_year_mismatch") or 0) + 1
                 continue
         seen_urls.add(shareurl)

@@ -22,6 +22,22 @@ logger = logging.getLogger(__name__)
 
 _RE_SEASON_EPISODE = re.compile(r"\bS(\d{1,3})E(\d{1,4})\b", re.IGNORECASE)
 _RE_EPISODE_ONLY = re.compile(r"\b(?:E(?:P(?:ISODE)?)?|第)\s*0*(\d{1,4})\s*(?:集)?\b", re.IGNORECASE)
+# 标题里明确写着“附剧版/含剧版/+剧版”这类混装内容的，不能当作同一部片子的更新来源
+_RE_MIXED_VERSION_TITLE = re.compile(r"(?:附|含|带|加|送|赠|及|和|与|＋|\+)\s*剧版|剧版\s*(?:＋|\+|-)[^，,。]")
+# 标题里声称的更新集数（如“更05集”“更新至第5集”“S01E01 - E05”“第05集”）
+_RE_CLAIM_EPISODE_UPDATE = re.compile(r"(?:更新至|更新到|更至|更新|更)\s*第?\s*0*(\d{1,4})\s*集")
+_RE_CLAIM_EPISODE_RANGE = re.compile(r"S\d{1,2}\s*E\d{1,4}\s*(?:-|~|至|到)\s*(?:E)?\s*0*(\d{1,4})", re.IGNORECASE)
+_RE_CLAIM_EPISODE_SINGLE = re.compile(r"第\s*0*(\d{1,4})\s*集")
+
+
+def _title_claimed_latest_episode(title: str) -> int | None:
+    """从搜索标题里提取它声称更新到的集数，没有明说时返回 None。"""
+    text = str(title or "")
+    claims = [int(m.group(1)) for m in _RE_CLAIM_EPISODE_UPDATE.finditer(text)]
+    claims += [int(m.group(1)) for m in _RE_CLAIM_EPISODE_RANGE.finditer(text)]
+    claims += [int(m.group(1)) for m in _RE_CLAIM_EPISODE_SINGLE.finditer(text)]
+    claims = [c for c in claims if c > 0]
+    return max(claims) if claims else None
 
 
 
@@ -234,6 +250,7 @@ def _search_candidates(db: Session, *, names: list[str], drive_type: str = "115"
         "unique_shareurl_total": 0,
         "skip_wrong_drive": 0,
         "skip_year_mismatch": 0,
+        "skip_mixed_title": 0,
         "skip_tmdb_mismatch": 0,
         "kept": 0,
         "limit_reached": False,
@@ -259,6 +276,11 @@ def _search_candidates(db: Session, *, names: list[str], drive_type: str = "115"
             )
         if AdapterRegistry.detect_drive_type(shareurl) != drive_type:
             stats["skip_wrong_drive"] = int(stats.get("skip_wrong_drive") or 0) + 1
+            continue
+        title_for_guard = str(item.get("taskname") or item.get("content") or "").strip()
+        # 标题带“附剧版/含剧版”这类混装说明的分享，里面往往夹着另一部片子的剧集，不能当更新来源
+        if _RE_MIXED_VERSION_TITLE.search(title_for_guard):
+            stats["skip_mixed_title"] = int(stats.get("skip_mixed_title") or 0) + 1
             continue
         if filter_year:
             title = str(item.get("taskname") or item.get("content") or "").strip()
@@ -554,7 +576,9 @@ def resolve_drama_shareurl_update(db: Session, task: Any, *, respect_toggle: boo
 
     for i, (suggestion, _, _) in enumerate(valid_candidates):
         shareurl = str(suggestion.get("shareurl") or "").strip()
-        title = str(suggestion.get("taskname") or suggestion.get("content") or "").strip()[:30]
+        full_title = str(suggestion.get("taskname") or suggestion.get("content") or "").strip()
+        title = full_title[:30]
+        claimed_ep = _title_claimed_latest_episode(full_title)
         if tried_shareurls is not None and shareurl in tried_shareurls:
             logger.info("  候选%d：跳过已尝试", i+1)
             continue
@@ -658,6 +682,18 @@ def resolve_drama_shareurl_update(db: Session, task: Any, *, respect_toggle: boo
                     candidate_has_later = True
             else:
                 pass
+
+        if claimed_ep is not None:
+            observed_max_ep = max(candidate_max_ep, priority_candidate_max_ep, candidate_later_max_ep)
+            if observed_max_ep > claimed_ep:
+                logger.info(
+                    "  候选%d：标题声称更至E%d，分享里实际到E%d，疑似混装其他剧集，跳过",
+                    i+1, claimed_ep, observed_max_ep,
+                )
+                preview_stats["skip_claimed_mismatch"] = int(preview_stats.get("skip_claimed_mismatch") or 0) + 1
+                if tried_shareurls is not None:
+                    tried_shareurls.add(shareurl)
+                continue
 
         # 优先使用优先级候选
         if priority_candidate_best_fid is not None:
